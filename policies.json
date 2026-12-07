@@ -1,0 +1,106 @@
+{
+  "policies": [
+    {
+      "id": "DENY-INACTIVE-SUBJECT",
+      "description": "Suspended or expired accounts have no access",
+      "effect": "deny",
+      "condition": {"attr": "subject.status", "op": "ne", "value": "active"}
+    },
+    {
+      "id": "DENY-CROSS-TENANT",
+      "description": "Tenant isolation: data is only visible to its owner tenant or tenants it is explicitly shared with",
+      "effect": "deny",
+      "condition": {"not": {"any": [
+        {"attr": "subject.tenant_id", "op": "eq", "ref": "resource.tenant_id"},
+        {"attr": "resource.shared_with", "op": "contains", "ref": "subject.tenant_id"}
+      ]}}
+    },
+    {
+      "id": "DENY-INSUFFICIENT-CLEARANCE",
+      "description": "Subject clearance is below the resource sensitivity level",
+      "effect": "deny",
+      "condition": {"attr": "subject.clearance_level", "op": "lt", "ref": "resource.sensitivity_level"}
+    },
+    {
+      "id": "DENY-EXTERNAL-EXPORT-WRITE",
+      "description": "External partners may never export or write data",
+      "effect": "deny",
+      "actions": ["export", "write"],
+      "condition": {"attr": "subject.user_type", "op": "eq", "value": "external"}
+    },
+    {
+      "id": "DENY-PII-WITHOUT-MFA",
+      "description": "Resources containing PII require a multi-factor authenticated session",
+      "effect": "deny",
+      "condition": {"all": [
+        {"attr": "resource.contains_pii", "op": "eq", "value": true},
+        {"attr": "environment.mfa", "op": "ne", "value": true}
+      ]}
+    },
+    {
+      "id": "DENY-RESTRICTED-OFF-NETWORK",
+      "description": "Restricted data is only reachable from the corporate network",
+      "effect": "deny",
+      "condition": {"all": [
+        {"attr": "resource.classification", "op": "eq", "value": "restricted"},
+        {"attr": "environment.network", "op": "ne", "value": "corp"}
+      ]}
+    },
+    {
+      "id": "DENY-OFF-HOURS-EXPORT",
+      "description": "Bulk exports are blocked outside 06:00-22:59 (UTC)",
+      "effect": "deny",
+      "actions": ["export"],
+      "condition": {"any": [
+        {"attr": "environment.hour", "op": "lt", "value": 6},
+        {"attr": "environment.hour", "op": "gt", "value": 22}
+      ]}
+    },
+    {
+      "id": "PERMIT-READ-PII-CERTIFIED",
+      "description": "Data owners' departments may read; PII-certified staff see unmasked PII",
+      "effect": "permit",
+      "actions": ["read"],
+      "condition": {"all": [
+        {"attr": "resource.allowed_departments", "op": "contains", "ref": "subject.department"},
+        {"attr": "subject.pii_certified", "op": "eq", "value": true}
+      ]},
+      "obligations": {"row_filters": [{"column": "region", "in_ref": "subject.regions"}]}
+    },
+    {
+      "id": "PERMIT-READ-MASKED",
+      "description": "Data owners' departments may read; PII columns are masked for non-certified staff",
+      "effect": "permit",
+      "actions": ["read"],
+      "condition": {"all": [
+        {"attr": "resource.allowed_departments", "op": "contains", "ref": "subject.department"},
+        {"attr": "subject.pii_certified", "op": "ne", "value": true}
+      ]},
+      "obligations": {"mask_tags": ["pii"], "row_filters": [{"column": "region", "in_ref": "subject.regions"}]}
+    },
+    {
+      "id": "PERMIT-EXPORT-CERTIFIED",
+      "description": "Only PII-certified staff of an allowed department may export",
+      "effect": "permit",
+      "actions": ["export"],
+      "condition": {"all": [
+        {"attr": "resource.allowed_departments", "op": "contains", "ref": "subject.department"},
+        {"attr": "subject.pii_certified", "op": "eq", "value": true}
+      ]},
+      "obligations": {"row_filters": [{"column": "region", "in_ref": "subject.regions"}]}
+    },
+    {
+      "id": "PERMIT-PARTNER-SHARED-READ",
+      "description": "External partners with a data-sharing agreement may read PII-free shared datasets",
+      "effect": "permit",
+      "actions": ["read"],
+      "condition": {"all": [
+        {"attr": "subject.user_type", "op": "eq", "value": "external"},
+        {"attr": "subject.data_sharing_agreement", "op": "eq", "value": true},
+        {"attr": "resource.shared_with", "op": "contains", "ref": "subject.tenant_id"},
+        {"attr": "resource.contains_pii", "op": "eq", "value": false}
+      ]},
+      "obligations": {"row_filters": [{"column": "region", "in_ref": "subject.regions"}]}
+    }
+  ]
+}
